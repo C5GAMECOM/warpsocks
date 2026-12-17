@@ -1,7 +1,8 @@
-# Allowlist: the image build needs only the C sources. Everything else
+# Allowlist: the image build needs the C sources and the hev patch. Everything else
 # (.git, .env, build/, docs/, tests/, README*.md, .github/)
 # stays out of the build context.
 *
 !Makefile
 !include/
 !src/
+!patches/hev-sigstack.patch

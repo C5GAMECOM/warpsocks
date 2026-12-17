@@ -12,7 +12,9 @@ RUN apk add --no-cache build-base git linux-headers
 RUN git clone --filter=blob:none "$HEV_REPO" /src \
  && git -C /src checkout "$HEV_COMMIT" \
  && git -C /src submodule update --init --recursive --depth 1
-RUN make -C /src -j"$(nproc)" ENABLE_STATIC=1 \
+COPY patches/hev-sigstack.patch /tmp/
+RUN git -C /src/third-part/hev-task-system apply /tmp/hev-sigstack.patch \
+ && make -C /src -j"$(nproc)" ENABLE_STATIC=1 \
  && strip /src/bin/hev-socks5-server
 
 # warpsocks itself: C11, linked statically against musl and OpenSSL. Like the

@@ -1,0 +1,13 @@
+--- a/src/lib/misc/hev-task-stack-detector.c
++++ b/src/lib/misc/hev-task-stack-detector.c
+@@ -33,3 +33,4 @@
+     stack_t oss;
+-    char stack[SIGSTKSZ];
++    /* musl can require more than SIGSTKSZ on CPUs with large XSAVE frames. */
++    char stack[64 * 1024];
+ };
+@@ -94,3 +95,3 @@
+     ss.ss_sp = self->stack;
+-    ss.ss_size = SIGSTKSZ;
++    ss.ss_size = sizeof self->stack;
+     ss.ss_flags = 0;

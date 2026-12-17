@@ -22,7 +22,7 @@ import os
 import re
 import sys
 
-ALLOWED_DOCKERIGNORE = {"!Makefile", "!include/", "!src/"}
+ALLOWED_DOCKERIGNORE = {"!Makefile", "!include/", "!src/", "!patches/hev-sigstack.patch"}
 REQUIRED_CAP_ADD = {"NET_ADMIN", "CHOWN", "SETUID", "SETGID", "KILL"}
 MAX_UDP_PORTS = 1024  # UDP_PORT_COUNT's upper bound in src/config.c
 SHA40 = re.compile(r"[0-9a-f]{40}")
