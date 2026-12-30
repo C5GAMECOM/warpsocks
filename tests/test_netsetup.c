@@ -3193,6 +3193,7 @@ TEST(kernel_apply_set_endpoint_teardown) {
     CHECK(strstr(text, "\n    172.16.0.2/32\n") != NULL);
     CHECK_INT(strstr(text, "\n    2606:4700:110:8a36::2/128\n") != NULL, v6);
     CHECK_INT(count_substr(text, "\n90: from 10.123.0.2/32 lookup 254\n"), 1);
+    CHECK_INT(count_substr(text, "\n95: from 172.16.0.2/32 lookup 51820\n"), 1);
     CHECK_INT(count_substr(text, "\n100: uidrange 65532-65532 lookup 51820\n"), ws_net_ipv6_available() ? 2 : 1);
     CHECK_INT(count_substr(text, "\n90: from fd00:123::2/128 lookup 254\n"), ws_net_ipv6_available() ? 1 : 0);
     (void)snprintf(line, sizeof line, "\ntable=51820 dst=0.0.0.0/0 dev=%u gw=none\n", if_nametoindex("wg0"));
@@ -3230,11 +3231,13 @@ TEST(kernel_apply_set_endpoint_teardown) {
     REQUIRE(text != NULL);
     CHECK_INT(count_substr(text, "\nwg0 type=wireguard"), 1);
     CHECK_INT(count_substr(text, "\n90: from 10.123.0.2/32 lookup 254\n"), 1);
+    CHECK_INT(count_substr(text, "\n95: from 172.16.0.2/32 lookup 51820\n"), 1);
     CHECK_INT(count_substr(text, "\ntable=51820 dst=0.0.0.0/0 dev="), 1);
     free(text);
 
     /* IPv4 only, no rewrite: the IPv6 default becomes unreachable and the table goes away. */
     live_params(&p);
+    p.addr_v4 = ip_of("172.16.0.7");
     p.egress_v6 = false;
     p.has_reserved = false;
     REQUIRE(ws_net_apply(net, &p, err, sizeof err) == 0);
@@ -3246,9 +3249,29 @@ TEST(kernel_apply_set_endpoint_teardown) {
         CHECK_INT(count_substr(text, "\ntable=51820 unreachable dst=::/0 dev="), 1);
     }
     CHECK(strstr(text, "\ntable=51820 dst=::/0 dev=") == NULL);
+    CHECK_INT(count_substr(text, "\n95: from "), 1);
+    CHECK(strstr(text, "\n95: from 172.16.0.7/32 lookup 51820\n") != NULL);
     free(text);
     REQUIRE(ws_net_nft_rule_counts(counts, ARRAY_LEN(counts), &n, err, sizeof err) == 0);
     CHECK_INT(n, 0);
+
+    /* No IPv4 return path when egress is disabled or the tunnel has no IPv4 address. */
+    live_params(&p);
+    p.egress_v4 = false;
+    REQUIRE(ws_net_apply(net, &p, err, sizeof err) == 0);
+    text = diag_text();
+    REQUIRE(text != NULL);
+    CHECK(strstr(text, "\n95: from ") == NULL);
+    CHECK(strstr(text, "\ntable=51820 unreachable dst=0.0.0.0/0 ") != NULL);
+    free(text);
+
+    p.egress_v4 = true;
+    memset(&p.addr_v4, 0, sizeof p.addr_v4);
+    REQUIRE(ws_net_apply(net, &p, err, sizeof err) == 0);
+    text = diag_text();
+    REQUIRE(text != NULL);
+    CHECK(strstr(text, "\n95: from ") == NULL);
+    free(text);
 
     /* Teardown leaves nothing behind. */
     ws_net_teardown(net);

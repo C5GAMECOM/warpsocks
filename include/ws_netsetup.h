@@ -10,6 +10,7 @@
  * Routing model:
  *
  *   prio 90   from <container address>  lookup main   (replies to SOCKS clients)
+ *   prio 95   from <wg0 IPv4>/32       lookup 51820  (strict reverse-path checks)
  *   prio 100  uidrange 65532-65532      lookup 51820  (everything hev originates)
  *   table 51820: default dev wg0 (per enabled family), unreachable otherwise
  *
@@ -35,6 +36,7 @@
 #define WS_ROUTE_TABLE_MAIN 254 /* RT_TABLE_MAIN */
 #define WS_HEV_UID 65532
 #define WS_PRIO_FROM 90
+#define WS_PRIO_WG_FROM 95
 #define WS_PRIO_UID 100
 #define WS_WG_KEEPALIVE 25 /* seconds */
 #define WS_NFT_TABLE "warpsocks"
@@ -107,7 +109,7 @@ typedef struct ws_rule_spec {
 } ws_rule_spec_t;
 
 /*
- * The policy rules: one "from <address> lookup main" rule at WS_PRIO_FROM
+ * The client reply and uid rules: one "from <address> lookup main" rule at WS_PRIO_FROM
  * per local address, in order, followed by the uid rules at WS_PRIO_UID
  * for IPv4 and IPv6. The "from" rules must sort before the uid rule so
  * that replies to SOCKS clients leave through eth0 instead of being
@@ -198,7 +200,7 @@ void ws_net_close(ws_net_t *n);
  * before tearing down old state and across live rebuilds so hev traffic
  * cannot leak through the main table if a rebuild runs or fails:
  * ensure prio-110 prohibit guard and prio-90 reply rules; clear old
- * nftables, prio-100 rules, table-51820 routes and wg0; create wg0 with
+ * nftables, prio-95/100 rules, table-51820 routes and wg0; create wg0 with
  * the MTU ("create wg0: kernel WireGuard unavailable (load the wireguard
  * module on the host): ..." for EOPNOTSUPP/ENODEV); set the private key
  * and the peer (public key, endpoint, keepalive 25 s, allowed IPs
@@ -207,7 +209,8 @@ void ws_net_close(ws_net_t *n);
  * and IPv6 egress is on, write "0" to
  * /proc/sys/net/ipv6/conf/wg0/disable_ipv6 and add the address as /128 -
  * if that fails, warn and continue with IPv6 egress off; link up; routes
- * (ws_net_route_plan); rules (ws_net_rule_plan; a failing IPv6 rule is
+ * (ws_net_route_plan); prio-95 source rule for enabled IPv4 egress;
+ * uid rules (ws_net_rule_plan; a failing IPv6 rule is
  * ignored only when the kernel error proves it cannot route IPv6 at all -
  * EAFNOSUPPORT, EOPNOTSUPP, ENOPROTOOPT or EPROTONOSUPPORT; the
  * disable_ipv6 sysctl alone is no proof, and a failed IPv6 guard otherwise
@@ -217,9 +220,9 @@ void ws_net_close(ws_net_t *n);
  * The parameters and the rule plan are validated before the manager is
  * touched: such a failure keeps the previous phase (a READY tunnel stays
  * READY, with its parameters current). A failure after the old tunnel was
- * touched removes what was built of the new one (uid rules, table-51820
+ * touched removes what was built of the new one (prio-95/100 rules, table-51820
  * routes, wg0, nftables) and ends in WS_NET_FAILED_CLOSED: the guard and
- * the "from" rules stay, nothing else.
+ * the client reply rules stay, nothing else.
  */
 int ws_net_apply(ws_net_t *n, const ws_net_params_t *p, char *err, size_t err_cap);
 

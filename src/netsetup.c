@@ -1059,7 +1059,7 @@ static void rt_route_del(ws_nl_sock_t *rt, const route_info_t *r) {
 }
 
 /* Which of our rules delete_rules() removes. */
-#define RULES_TUNNEL 1U /* everything that looks up table 51820: the uid rules at WS_PRIO_UID */
+#define RULES_TUNNEL 1U /* table 51820: the wg0 IPv4 source rule and the uid rules */
 #define RULES_FROM 2U   /* the "from <address> lookup main" rules at WS_PRIO_FROM */
 #define RULES_GUARD 4U  /* the fail-closed rules at WS_PRIO_GUARD */
 
@@ -1345,6 +1345,29 @@ static int rule_error(const ws_rule_spec_t *rs, char *err, size_t err_cap) {
 }
 
 /*
+ * Strict rp_filter checks the return route for packets arriving on wg0
+ * without hev's uid. Match the tunnel address so that lookup also uses wg0.
+ */
+static int setup_wg_source_rule(ws_net_t *n, const ws_net_params_t *p, char *err, size_t err_cap) {
+    const ws_rule_spec_t rule = {
+        .priority = WS_PRIO_WG_FROM,
+        .family = 4,
+        .has_src = true,
+        .src = p->addr_v4,
+        .src_prefix_len = 32,
+        .table = WS_ROUTE_TABLE,
+    };
+
+    if (!p->egress_v4 || !ws_ip_is_v4(&p->addr_v4)) {
+        return WS_OK;
+    }
+    if (rt_rule_ensure(&n->rt, &rule, FR_ACT_TO_TBL, NULL, err, err_cap) != 0) {
+        return rule_error(&rule, err, err_cap);
+    }
+    return WS_OK;
+}
+
+/*
  * The fail-closed rules (WS_PRIO_GUARD), for both families. They are
  * installed before anything is removed and stay until ws_net_teardown().
  */
@@ -1414,8 +1437,8 @@ static int configure_wg(ws_net_t *n, const ws_net_params_t *p, char *err, size_t
 }
 
 /*
- * Builds wg0, its routes, the uid rules and the nftables rules. The guard and
- * the "from" rules are in place already; the old tunnel is gone.
+ * Builds wg0, its routes, the tunnel rules and the nftables rules. The guard
+ * and the client reply rules are in place already; the old tunnel is gone.
  */
 static int build_tunnel(ws_net_t *n, ws_net_params_t *p, const ws_rule_spec_t *plan, size_t count, char *err,
                         size_t err_cap) {
@@ -1460,8 +1483,10 @@ static int build_tunnel(ws_net_t *n, ws_net_params_t *p, const ws_rule_spec_t *p
         return ws_err_prefix(err, err_cap, "link up");
     }
 
-    /* The routes first: the uid rule then never points at an empty table. */
-    if (setup_routes(n, index, p, err, err_cap) != 0 || setup_rules(n, plan, count, true, err, err_cap) != 0) {
+    /* Install the return path before sending hev traffic into the tunnel. */
+    if (setup_routes(n, index, p, err, err_cap) != 0 ||
+        setup_wg_source_rule(n, p, err, err_cap) != 0 ||
+        setup_rules(n, plan, count, true, err, err_cap) != 0) {
         return WS_ERR;
     }
     if (ws_nft_apply(&p->endpoint, p->has_reserved, p->reserved, err, err_cap) != 0) {
@@ -1497,8 +1522,8 @@ static int build_tunnel(ws_net_t *n, ws_net_params_t *p, const ws_rule_spec_t *p
  *
  * *mutated says whether the old tunnel was touched. A failure before that
  * leaves it exactly as it was (the guard and "from" rules are only added).
- * A failure after it removes whatever was built of the new tunnel - the uid
- * rules at WS_PRIO_UID, the routes of table 51820 and wg0 - so a half
+ * A failure after it removes whatever was built of the new tunnel - the
+ * rules and routes of table 51820 and wg0 - so a half
  * configured tunnel (say, nftables failed after the uid rules went in)
  * cannot carry traffic: the guard then answers for the uid.
  */
@@ -1637,7 +1662,7 @@ void ws_net_teardown_keep_guard(ws_net_t *n) {
         return;
     }
     (void)pthread_mutex_lock(&n->mu);
-    /* The tunnel (nftables, uid rules, table 51820, wg0) goes; the guard and the "from" rules stay. */
+    /* The tunnel goes; the guard and the client reply rules stay. */
     teardown_tunnel(n, RULES_TUNNEL, NULL, 0);
     net_transition(n, WS_NET_EV_FAILED, NULL); /* EMPTY stays EMPTY (no guard known), else FAILED_CLOSED */
     (void)pthread_mutex_unlock(&n->mu);

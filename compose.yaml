@@ -1,6 +1,6 @@
 services:
   warpsocks:
-    image: ghcr.io/dejavumoe/warpsocks:latest
+    image: ${WARPSOCKS_IMAGE:-ghcr.io/dejavumoe/warpsocks:latest}
     container_name: warpsocks
     restart: unless-stopped
     # NET_ADMIN: wg0, routes, nftables. CHOWN/SETUID/SETGID/KILL: run and
